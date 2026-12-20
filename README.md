@@ -1,138 +1,138 @@
 # Poker AI Assistant
 
-Assistente desktop em Python para análise e estudo de **Texas Hold'em Poker** em tempo real. Captura prints da tela (ignorando a própria janela no Windows), lê cartas, apostas e botões com visão multimodal + OpenCV, calcula probabilidades exatas com **Monte Carlo**, aplica régua matemática multiway (**Fair Share**, **Pot Odds**, **Implied Odds**, **MDF** e **Equity 1v1**), aprende continuamente com o histórico em **SQLite** e recomenda a melhor jogada em português direto (`APOSTE`, `AUMENTE`, `PAGUE`, `PASSE`, `FUJA`).
+A desktop Python assistant for real-time **Texas Hold'em Poker** analysis and study. It captures screen screenshots (excluding its own window on Windows), reads cards, bets, and action buttons using multimodal vision + OpenCV, computes probabilities via **Monte Carlo simulation**, applies a multiway viability rule (**Fair Share**, **Pot Odds**, **Implied Odds**, **MDF**, and **1v1 Equity**), continuously learns from past hands in **SQLite**, and recommends clear actions in plain Portuguese (`APOSTE`, `AUMENTE`, `PAGUE`, `PASSE`, `FUJA`).
 
 ---
 
-## Arquitetura do Pipeline
+## Pipeline Architecture
 
 ```text
-Print da Tela (invisível via WDA_EXCLUDEFROMCAPTURE)
+Screen Capture (excluded from screenshots via WDA_EXCLUDEFROMCAPTURE)
    │
    ▼
-OpenCV (faixa de zoom 2.5x nas cartas + botões Passo/Pago + contagem de ativos)
+OpenCV (2.5x zoom strip on cards + Check/Call buttons + active opponent count)
    │
    ▼
-Visão Multimodal (qwen.qwen3-vl-235b-a22b-instruct) ──► JSON validado
+Multimodal Vision (qwen.qwen3-vl-235b-a22b-instruct) ──► Validated JSON
    │
    ▼
-Templates Locais (poker_ai/trainer.py) ──► verificação rápida das cartas do herói
+Local Card Templates (poker_ai/trainer.py) ──► fast hero card verification
    │
    ▼
-Motor Matemático Monte Carlo (poker_ai/poker_engine.py)
-   ├── Equity Multiway & Equity 1v1
-   ├── Probabilidade de Mãos Futuras até o River
-   ├── Outs reais (sem falsos outs do bordo) & Draws
-   └── Pot Odds, EV do Call, MDF, SPR e Implied Odds
+Monte Carlo Math Engine (poker_ai/poker_engine.py)
+   ├── Multiway Equity & 1v1 Equity
+   ├── Future Hand Probabilities through the River
+   ├── True Outs (excluding board-only improvements) & Draws
+   └── Pot Odds, EV of Call, MDF, SPR & Implied Odds
    │
    ▼
-SQLite + Aprendizado Contínuo (poker_ai/database.py + trainer.py)
-   ├── Ranges pré-flop (169 mãos canônicas / Score de Chen)
-   ├── Perfil histórico dos oponentes (VPIP, agressão, aposta média)
-   └── Política aprendida (Q-score por estado abstrato estilo CFR)
+SQLite + Continuous Learning (poker_ai/database.py + trainer.py)
+   ├── Preflop ranges (169 canonical hands / Chen score)
+   ├── Historical opponent profiles (VPIP, aggression, average bet)
+   └── Learned policy (Q-score per CFR-inspired abstract state)
    │
    ▼
-Estrategista GPT (openai.gpt-oss-120b) ──► Jogada clara + fallback matemático
+GPT Strategist (openai.gpt-oss-120b) ──► Clear action + math fallback
 ```
 
 ---
 
-## Estrutura de Pastas
+## Project Structure
 
 ```text
 poker/
-├── app.py                   # Interface gráfica desktop minimalista (Tkinter)
-├── README.md                # Documentação do projeto
-├── requirements.txt         # Dependências Python
-├── .env.example             # Modelo de configuração (sem credenciais reais)
-├── .gitignore               # Ignora .env, capturas, templates e banco local
-├── poker_ai/                # Pacote principal
+├── app.py                   # Minimalist desktop GUI (Tkinter)
+├── README.md                # Project documentation
+├── requirements.txt         # Python dependencies
+├── .env.example             # Configuration template (no real credentials)
+├── .gitignore               # Ignores .env, captures, templates, and local DB
+├── poker_ai/                # Core package
 │   ├── __init__.py
-│   ├── config.py            # Carregamento de .env, endpoints e modelos
-│   ├── capture.py           # Captura, exclusão Win32, zoom OpenCV e contagem de oponentes
-│   ├── vision.py            # Extração estruturada do estado da mesa via VLM
-│   ├── poker_engine.py      # Avaliador 5–7 cartas, Monte Carlo e régua de viabilidade
-│   ├── database.py          # SQLite: ranges, mãos, oponentes, resultados e política
-│   ├── strategist.py        # Recomendação GPT + travas teóricas + fallback
-│   ├── trainer.py           # Treinamento contínuo com capturas e templates de cartas
-│   └── agent.py             # Orquestrador ponta-a-ponta com renderização progressiva
+│   ├── config.py            # .env loading, endpoints, and default models
+│   ├── capture.py           # Capture, Win32 exclusion, OpenCV zoom & opponent count
+│   ├── vision.py            # Structured table state extraction via VLM
+│   ├── poker_engine.py      # 5–7 card evaluator, Monte Carlo & viability rules
+│   ├── database.py          # SQLite: ranges, hands, opponents, outcomes & policy
+│   ├── strategist.py        # GPT recommendation + theoretical guards + fallback
+│   ├── trainer.py           # Continuous training from captures & card templates
+│   └── agent.py             # End-to-end orchestrator with progressive UI updates
 └── scripts/
     ├── __init__.py
-    └── demo_table.py        # Gerador de mesas fictícias para testes offline
+    └── demo_table.py        # Synthetic poker table generator for offline tests
 ```
 
 ---
 
-## Regra de Viabilidade (Quando Vale Tentar?)
+## Viability Rule (When Is a Hand Worth Playing?)
 
-Em mesas com **3 ou mais jogadores (multiway)**, a chance de vitória quase nunca passa de `50%` porque a **Cota Justa (*Fair Share*)** cai para `100% / jogadores` (ex.: em mesa com 6 jogadores, a média justa é **`16,7%`**).
+In **multiway pots (3+ players)**, raw winning equity rarely exceeds `50%` because the **Fair Share** drops to `100% / players` (e.g., in a 6-player pot, fair share is **`16.7%`**).
 
-Por isso o sistema usa `evaluate_viability()` inspirado em *Modern Poker Theory* (Michael Acevedo) e *The Theory of Poker* (David Sklansky):
+For this reason, the engine uses `evaluate_viability()` inspired by *Modern Poker Theory* (Michael Acevedo) and *The Theory of Poker* (David Sklansky):
 
-| Situação | Mínimo Viável | Decisão |
+| Situation | Minimum Viable | Decision |
 | :--- | :--- | :--- |
-| **Pré-flop Tier S** (`AA`, `KK`, `QQ`, `AKs`, `AKo`) | Sempre viável | **`★ FORTE (AUMENTE)`** para isolar e explorar a equity 1v1 (`65%–85%`). |
-| **Com aposta para pagar (`to_call > 0`)** | $\text{Pot Odds} = \frac{\text{call}}{\text{pote} + \text{call}}$ *(+ bônus de Implied Odds se flop/turn com 8+ outs e stack profundo)* | `< mínimo` → **`FUJA`** · `≥ mínimo` → **`PAGUE`** · `≥ max(Pot Odds + 14%, Fair Share × 1.38)` → **`AUMENTE`**. |
-| **Grátis para passar (`to_call == 0`)** | `56%` no 1v1 ou `max(Fair Share × 1.35, 22%)` multiway | `≥ faixa` → **`APOSTE` (por valor)** · `9+ outs` no flop/turn → **`SEMI-BLEFE / PASSE`** · abaixo → **`PASSE`**. |
+| **Preflop Tier S** (`AA`, `KK`, `QQ`, `AKs`, `AKo`) | Always viable | **Strong — Raise** to isolate and realize 1v1 equity (`65%–85%`). |
+| **Facing a bet (`to_call > 0`)** | $\text{Pot Odds} = \frac{\text{call}}{\text{pot} + \text{call}}$ *(+ conservative Implied Odds bonus on flop/turn with 8+ outs and deep stack)* | `< min` → **Fold** · `>= min` → **Call** · `>= max(Pot Odds + 14%, Fair Share × 1.38)` → **Raise**. |
+| **Free to check (`to_call == 0`)** | `56%` heads-up or `max(Fair Share × 1.35, 22%)` multiway | `>= threshold` → **Bet (for value)** · `9+ outs` on flop/turn → **Semi-bluff / Check** · below → **Check**. |
 
 ---
 
-## Como Configurar e Executar
+## Setup & Usage
 
-### 1. Pré-requisitos
-- Python **3.10+** (testado em Python 3.12 no Windows)
-- Chave de API compatível com OpenAI (por padrão **AWS Bedrock Mantle**, mas funciona com qualquer provedor OpenAI-compatible via `BEDROCK_BASE_URL`).
+### 1. Prerequisites
+- Python **3.10+** (tested on Python 3.12 on Windows)
+- An OpenAI-compatible API key (**AWS Bedrock Mantle** by default, or any compatible provider via `BEDROCK_BASE_URL`).
 
-### 2. Instalação
+### 2. Installation
 ```bash
 git clone https://github.com/Kayke-Queiroz/Poker.git
 cd Poker
 pip install -r requirements.txt
 ```
 
-### 3. Variáveis de Ambiente
-Copie `.env.example` para `.env` e preencha sua chave:
+### 3. Environment Variables
+Copy `.env.example` to `.env` and fill in your key:
 ```bash
 copy .env.example .env
 ```
 
 ```env
-bedrock_key=SUA_CHAVE_AQUI
+bedrock_key=YOUR_KEY_HERE
 BEDROCK_REGION=sa-east-1
 BEDROCK_BASE_URL=https://bedrock-mantle.sa-east-1.api.aws/v1
 VISION_MODEL=qwen.qwen3-vl-235b-a22b-instruct
 STRATEGY_MODEL=openai.gpt-oss-120b
 ```
 
-> Nunca suba o arquivo `.env` nem suas capturas privadas para o repositório — ambos já estão bloqueados no `.gitignore`.
+> Never commit `.env` or private screenshots — both are already ignored in `.gitignore`.
 
-### 4. Executar a Interface
+### 4. Run the Desktop App
 ```bash
 python app.py
 ```
 
-- **Capturar (`F9`)**: tira print ignorando a própria interface e exibe mão + probabilidades progressivamente antes mesmo do modelo de estratégia finalizar.
-- **Auto**: captura automaticamente quando a tela muda.
-- **Topo**: mantém o overlay sempre visível.
-- **⚙ Opções & Histórico**: permite definir região (`ROI`), trocar modelos de visão/estratégia, carregar prints, rodar a demo fictícia, **Treinar IA com Capturas**, marcar a última mão como **Ganhei / Perdi** e consultar o histórico SQLite.
+- **Capture (`F9`)**: takes a screenshot ignoring the app window and progressively displays your cards and probabilities before the strategy model finishes.
+- **Auto**: automatically captures whenever the screen changes.
+- **Top**: keeps the overlay window always on top.
+- **⚙ Options & History**: set a capture region (`ROI`), switch vision/strategy models, load saved screenshots, run the synthetic demo, click **Train AI from Captures**, mark the last hand as **Won / Lost**, and inspect the SQLite history.
 
-### 5. Gerar Cenários Fictícios de Teste
+### 5. Generate Synthetic Demo Tables
 ```bash
 python scripts/demo_table.py
 ```
 
 ---
 
-## Treinamento Contínuo com Suas Capturas
+## Continuous Training from Captures
 
-No menu **⚙ Opções → Treinar IA com Capturas**, o módulo `poker_ai/trainer.py`:
-1. Remove eventuais nomes falsos da UI salvos como oponentes (`Passo`, `Pago`, `Desisto`, `Apostar`).
-2. Infere automaticamente vitórias e derrotas (`WIN`/`LOSS`/`EVEN`) comparando a evolução do `hero_stack` entre mãos consecutivas da mesma escala monetária.
-3. Atualiza a tabela `learned_policy` (Q-score por estado abstrato `street | força relativa | nº oponentes | custo`).
-4. Extrai e consolida templates reais dos cantos das cartas do herói em `training_data/card_templates/` via Pillow/OpenCV (compatível com caminhos Unicode no Windows).
+From **⚙ Options → Train AI from Captures**, `poker_ai/trainer.py`:
+1. Cleans bogus UI labels previously recorded as opponent names (`Passo`, `Pago`, `Desisto`, `Apostar`).
+2. Automatically infers hand outcomes (`WIN`/`LOSS`/`EVEN`) from `hero_stack` changes between consecutive hands of the same stake scale.
+3. Rebuilds `learned_policy` (Q-score per abstract state: `street | edge | opponents | cost`).
+4. Extracts and saves real hero card corner templates in `training_data/card_templates/` via Pillow/OpenCV (Unicode-safe on Windows).
 
 ---
 
-## Aviso de Uso
+## Disclaimer
 
-Este projeto foi desenvolvido **exclusivamente para estudo, análise matemática e partidas fictícias/simuladas**. Ele **não realiza cliques automáticos** e não deve ser utilizado para violar os Termos de Serviço de plataformas comerciais de poker.
+This project is intended **strictly for study, mathematical analysis, and simulated/play-money games**. It does **not** perform automated mouse clicks and must not be used to violate the Terms of Service of commercial poker platforms.
