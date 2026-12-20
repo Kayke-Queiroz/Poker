@@ -1,0 +1,26 @@
+# Credenciais e variáveis locais
+.env
+.env.local
+
+# Dados gerados em tempo de execução / capturas privadas
+captures/
+demo_screens/
+training_data/
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# IDE / Sistema
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
